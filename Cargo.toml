@@ -1,4 +1,10 @@
 [package]
+description = "Behavioral evolution engine with mutation, scoring, fitness-based selection, and rollback for FLUX agents"
+license = "MIT"
+repository = "https://github.com/SuperInstance/flux-evolve"
+readme = "README.md"
+keywords = ["evolution", "genetic", "mutation", "fitness", "flux"]
+categories = ["science", "algorithms"]
 name = "flux-evolve"
 version = "0.1.0"
 edition = "2021"
