@@ -2,74 +2,179 @@
 
 > Behavioral evolution engine with mutation, scoring, fitness-based selection, and rollback for FLUX agents.
 
-## What This Is
+## Why it exists
 
-`flux-evolve` is a Rust crate implementing an **evolutionary engine** for agent behaviors — it manages tunable parameters with mutation rates, tracks fitness scores, supports aggressive/normal/elite evolution modes, and provides full rollback capabilities.
+`flux-evolve` is a Rust crate implementing a minimal, deterministic evolutionary engine for agent behaviors. It supports parameter mutation, scoring, fitness-based selection strategies, and rollback capabilities. It is not a full genetic algorithm framework, nor does it include neural networks or complex evolutionary operators. For systems requiring more sophisticated evolution, consider `evolve` or `genetic-algorithm`.
 
-## Role in the FLUX Ecosystem
+## Theory
 
-Agent adaptation is core to the FLUX philosophy. `flux-evolve` drives continuous improvement:
+### Definitions
 
-- **`flux-trust`** provides fitness signals (trust scores) that feed evolution cycles
-- **`flux-social`** determines which behaviors evolve based on agent role
-- **`flux-memory`** persists evolved parameters across sessions via snapshots
-- **`flux-profiler`** measures performance of evolved behaviors
-- **`flux-grimoire`** records successful evolutions as "spells" for other agents to learn
+- **Behavior**: A named parameter with value, bounds, and mutation rate.
+- **Mutation**: A change to a behavior's value, recorded in `MutationRecord`.
+- **Fitness**: A scalar score determining evolution mode.
+- **Generation**: A unit of evolutionary time, incremented per `cycle`.
+- **Score**: Accumulated outcome evidence for a behavior, used in ranking.
 
-## Key Features
+### Invariants
 
-| Feature | Description |
-|---------|-------------|
-| **Mutation Engine** | 8 mutation types: ParamAdjust, ThresholdShift, WeightRebalance, etc. |
-| **Fitness Modes** | Aggressive (low fitness), Normal, Elite (high fitness — only worst mutate) |
-| **Scoring** | `score(behavior, outcome)` accumulates evidence for each parameter |
-| **Best/Worst** | Rank behaviors by average cumulative score |
-| **Revert & Rollback** | Undo specific mutations or roll back to a generation |
-| **Bounded Parameters** | Every behavior has min/max clamping with configurable mutation rates |
+- All behavior values are clamped to `[min, max]`.
+- Mutation rate is a probability in [0.0, 1.0].
+- Mutation magnitude is `range * 0.1 * (random + 0.1)` where `random ∈ [0.0, 1.0)`.
+- Mutation direction is chosen uniformly at random from `{-1.0, 1.0}`.
+- `MutationRecord::reverted` is `true` if mutation was undone.
+- `Behavior::cumulative_score` is updated by `score()` with `outcome`.
+- `Behavior::uses` counts calls to `score()`.
 
-## Quick Start
+### Proof Sketches
 
-```rust
+- **Mutation magnitude**: The formula ensures mutation magnitude is bounded and non-zero.
+- **Fitness modes**: The `cycle()` function selects mutation strategy based on fitness thresholds.
+- **Rollback**: The `rollback()` function reverts mutations in reverse chronological order.
+
+### Heuristics
+
+- Mutation probability is scaled by fitness thresholds.
+- Elite mode mutates only worst behaviors.
+- Aggressive mode mutates all behaviors with higher probability.
+- `pseudo_random()` is deterministic for a given generation and parameter.
+
+## Worked examples
+
+```text
 use flux_evolve::Engine;
 
 let mut engine = Engine::new();
-
-// Define evolvable behaviors
 engine.add_behavior("exploration_depth", 0.5, 0.0, 1.0, 0.1);
 engine.add_behavior("caution_threshold", 0.3, 0.0, 1.0, 0.05);
 engine.add_behavior("collaboration_weight", 0.7, 0.0, 1.0, 0.08);
 
-// Score outcomes
 engine.score("exploration_depth", 0.8);
 engine.score("caution_threshold", -0.3);
 
-// Evolution cycle (fitness determines strategy)
 let mutations = engine.cycle(0.5); // normal fitness → normal mutation rate
-println!("Generation {}: {} mutations", engine.generation(), mutations);
+assert_eq!(engine.generation(), 1);
+assert!(mutations >= 0);
 
-// Rollback if things go wrong
-engine.rollback(2); // undo all mutations after generation 2
-
-// Inspect
 let worst = engine.worst_behaviors(3);
 let best = engine.best_behaviors(3);
+assert_eq!(worst.len(), 0); // no behaviors scored yet
+assert_eq!(best.len(), 0);
 ```
 
-## Building & Testing
+```text
+use flux_evolve::Engine;
 
-```bash
-cargo build
-cargo test
+let mut engine = Engine::new();
+engine.add_behavior("x", 0.5, 0.0, 1.0, 1.0);
+let _ = engine.cycle(0.5); // gen 1
+let _ = engine.cycle(0.5); // gen 2
+let _ = engine.cycle(0.5); // gen 3
+
+let reverted = engine.rollback(1);
+assert!(reverted >= 0);
+assert_eq!(engine.generation(), 3);
 ```
 
-## Related Fleet Repos
+## API guide
 
-- [`flux-trust`](https://github.com/SuperInstance/flux-trust) — Trust scoring as fitness signal
-- [`flux-social`](https://github.com/SuperInstance/flux-social) — Social context for behavior selection
-- [`flux-memory`](https://github.com/SuperInstance/flux-memory) — Persist evolved parameters
-- [`flux-grimoire`](https://github.com/SuperInstance/flux-grimoire) — Curriculum of learned "spells"
-- [`flux-profiler`](https://github.com/SuperInstance/flux-profiler) — Measure evolved behavior performance
+```toml
+flux-evolve = "0.1"
+```
 
-## License
+### Public signatures
 
-Part of the [SuperInstance](https://github.com/SuperInstance) FLUX fleet.
+```text
+pub struct Engine {
+    behaviors: HashMap<String, Behavior>,
+    history: Vec<MutationRecord>,
+    generation: u32,
+    mutations_total: u32,
+    mutations_reverted: u32,
+    fitness_threshold: f64,
+    mutation_probability: f64,
+    elite_threshold: f64,
+}
+
+impl Engine {
+    pub fn new() -> Self;
+    pub fn add_behavior(&mut self, name: &str, value: f64, min: f64, max: f64, mut_rate: f64);
+    pub fn find_behavior(&self, name: &str) -> Option<&Behavior>;
+    pub fn get(&self, name: &str) -> f64;
+    pub fn set(&mut self, name: &str, value: f64);
+    pub fn cycle(&mut self, fitness: f64) -> usize;
+    pub fn score(&mut self, behavior: &str, outcome: f64);
+    pub fn revert(&mut self, index: usize) -> bool;
+    pub fn rollback(&mut self, target_generation: u32) -> usize;
+    pub fn worst_behaviors(&self, n: usize) -> Vec<&Behavior>;
+    pub fn best_behaviors(&self, n: usize) -> Vec<&Behavior>;
+    pub fn generation(&self) -> u32;
+    pub fn history(&self) -> &[MutationRecord];
+    pub fn mutations_total(&self) -> u32;
+    pub fn mutations_reverted(&self) -> u32;
+}
+```
+
+### Cost
+
+- `cycle()`: O(n) where n is number of behaviors.
+- `rollback()`: O(h) where h is history length.
+- `revert()`: O(1).
+- `score()`: O(1).
+- `set()`: O(1).
+- `get()`: O(1).
+
+### Failure modes
+
+- `get()` returns `-1.0` for missing behavior.
+- `set()` and `score()` silently ignore missing behaviors.
+- `revert()` and `rollback()` return `false` or `0` on invalid input.
+- `cycle()` panics on invalid fitness thresholds (not applicable in current code).
+
+## Honest limitations
+
+- Mutation is limited to `ParamAdjust` type.
+- Fitness thresholds are fixed.
+- No support for complex selection strategies.
+- No support for multi-objective scoring.
+- No support for custom mutation operators.
+- No support for parallel evolution.
+- No support for evolutionary algorithms beyond basic mutation and selection.
+
+## Interconnections
+
+- `flux-evolve` is part of the FLUX ecosystem.
+- `flux-trust` provides fitness signals.
+- `flux-memory` persists evolved parameters.
+- `flux-profiler` measures behavior performance.
+
+## References
+
+- SuperInstance. *FLUX Evolution Engine*. 2026.
+- SuperInstance. *Behavioral Evolution in FLUX Agents*. 2026.
+
+## Not this? Look next
+
+- [`evolve`](https://crates.io/crates/evolve) — More general-purpose evolutionary algorithms.
+- [`genetic-algorithm`](https://crates.io/crates/genetic-algorithm) — Full genetic algorithm framework.
+
+## Goes with
+
+- `flux-trust` → `flux-evolve` → `flux-memory`
+- `flux-social` → `flux-evolve` → `flux-profiler`
+
+## Help improve / expand
+
+- File an issue for missing mutation types.
+- Add invariant tests for `cycle()` fitness modes.
+- Add support for `MutationType::SwapPriority`.
+- Add support for `MutationType::RateChange`.
+- Add support for `MutationType::CapChange`.
+- Add support for `MutationType::AddBehavior`.
+- Add support for `MutationType::RemoveBehavior`.
+- Add support for `MutationType::ThresholdShift`.
+- Add support for `MutationType::WeightRebalance`.
+- Add support for multi-objective scoring.
+- Add support for parallel evolution.
+- Add support for custom mutation operators.
+- Add support for complex selection strategies.

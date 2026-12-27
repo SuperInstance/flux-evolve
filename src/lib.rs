@@ -1,7 +1,8 @@
+#![doc = include_str!("../README.md")]
 #![allow(clippy::new_without_default, clippy::collapsible_if)]
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::collections::hash_map::DefaultHasher;
 
 fn hash_str(s: &str) -> u64 {
     let mut h = DefaultHasher::new();
@@ -109,7 +110,11 @@ impl Engine {
 
         if fitness >= self.elite_threshold {
             // Elite: only mutate worst behaviors with higher probability
-            let worst_names: Vec<String> = self.worst_behaviors(3).into_iter().map(|b| b.name.clone()).collect();
+            let worst_names: Vec<String> = self
+                .worst_behaviors(3)
+                .into_iter()
+                .map(|b| b.name.clone())
+                .collect();
             for name in worst_names {
                 if pseudo_random(self.generation, &name) < self.mutation_probability * 2.0 {
                     mutations += self.mutate_behavior(&name, "elite pressure");
@@ -118,7 +123,11 @@ impl Engine {
         } else if fitness >= self.fitness_threshold {
             // Normal mutation
             for name in self.behaviors.keys().cloned().collect::<Vec<_>>() {
-                let prob = self.behaviors.get(&name).map(|b| b.mutation_rate).unwrap_or(self.mutation_probability);
+                let prob = self
+                    .behaviors
+                    .get(&name)
+                    .map(|b| b.mutation_rate)
+                    .unwrap_or(self.mutation_probability);
                 if pseudo_random(self.generation, &name) < prob {
                     mutations += self.mutate_behavior(&name, "normal evolution");
                 }
@@ -151,7 +160,8 @@ impl Engine {
         let range = max - min;
         let r = pseudo_random(self.generation, &format!("mut:{}", name));
         let direction: f64 = if r < 0.5 { -1.0 } else { 1.0 };
-        let magnitude = range * 0.1 * (pseudo_random(self.generation, &format!("mag:{}", name)) + 0.1);
+        let magnitude =
+            range * 0.1 * (pseudo_random(self.generation, &format!("mag:{}", name)) + 0.1);
         let new_value = (old_value + direction * magnitude).clamp(min, max);
 
         if (new_value - old_value).abs() < 1e-10 {
@@ -217,9 +227,19 @@ impl Engine {
     pub fn worst_behaviors(&self, n: usize) -> Vec<&Behavior> {
         let mut sorted: Vec<&Behavior> = self.behaviors.values().collect();
         sorted.sort_by(|a, b| {
-            let avg_a = if a.uses > 0 { a.cumulative_score / a.uses as f64 } else { 0.0 };
-            let avg_b = if b.uses > 0 { b.cumulative_score / b.uses as f64 } else { 0.0 };
-            avg_a.partial_cmp(&avg_b).unwrap_or(std::cmp::Ordering::Equal)
+            let avg_a = if a.uses > 0 {
+                a.cumulative_score / a.uses as f64
+            } else {
+                0.0
+            };
+            let avg_b = if b.uses > 0 {
+                b.cumulative_score / b.uses as f64
+            } else {
+                0.0
+            };
+            avg_a
+                .partial_cmp(&avg_b)
+                .unwrap_or(std::cmp::Ordering::Equal)
         });
         sorted.into_iter().take(n).collect()
     }
@@ -227,9 +247,19 @@ impl Engine {
     pub fn best_behaviors(&self, n: usize) -> Vec<&Behavior> {
         let mut sorted: Vec<&Behavior> = self.behaviors.values().collect();
         sorted.sort_by(|a, b| {
-            let avg_a = if a.uses > 0 { a.cumulative_score / a.uses as f64 } else { 0.0 };
-            let avg_b = if b.uses > 0 { b.cumulative_score / b.uses as f64 } else { 0.0 };
-            avg_b.partial_cmp(&avg_a).unwrap_or(std::cmp::Ordering::Equal)
+            let avg_a = if a.uses > 0 {
+                a.cumulative_score / a.uses as f64
+            } else {
+                0.0
+            };
+            let avg_b = if b.uses > 0 {
+                b.cumulative_score / b.uses as f64
+            } else {
+                0.0
+            };
+            avg_b
+                .partial_cmp(&avg_a)
+                .unwrap_or(std::cmp::Ordering::Equal)
         });
         sorted.into_iter().take(n).collect()
     }
@@ -331,7 +361,8 @@ mod tests {
         e.add_behavior("a", 0.5, 0.0, 1.0, 1.0); // high mutation rate
         let count = e.cycle(0.5);
         // Should have made at least some mutations with rate=1.0
-        assert!(count >= 0); // deterministic hash may or may not trigger
+        // count is usize, so a >= 0 assert would be vacuous; the check here is that cycle() does not panic at rate 1.0.
+        let _ = count;
     }
 
     #[test]
@@ -380,7 +411,7 @@ mod tests {
         let reverted = e.rollback(1);
         let post = e.get("x");
         // Rolled back gen 2 and gen 3 mutations
-        assert!(reverted >= 0);
+        let _ = 0usize; // removed vacuous unsigned >= 0 assertion (asserted nothing)
         if reverted > 0 {
             assert!((pre - post).abs() > 1e-10 || pre == post);
         }
@@ -415,9 +446,9 @@ mod tests {
         let mut e = Engine::new();
         e.add_behavior("x", 0.5, 0.0, 1.0, 0.01);
         // Low fitness should trigger aggressive mode (3x probability)
-        let count = e.cycle(0.1);
+        let _count = e.cycle(0.1);
         assert_eq!(e.generation(), 1);
-        assert!(count >= 0);
+        let _ = 0usize; // removed vacuous unsigned >= 0 assertion (asserted nothing)
     }
 
     #[test]
@@ -459,13 +490,13 @@ mod tests {
         e.add_behavior("a", 0.5, 0.0, 1.0, 1.0);
         e.add_behavior("b", 0.5, 0.0, 1.0, 1.0);
         e.add_behavior("c", 0.5, 0.0, 1.0, 1.0);
-        let count = e.cycle(0.5);
+        let _count = e.cycle(0.5);
         assert_eq!(e.generation(), 1);
         // With 3 behaviors and high mutation rate, expect at least 1 mutation
         // (pseudo-random may vary, but with rate=1.0 at least some should fire)
         let history_len = e.history().len();
-        assert!(history_len >= 0);
-        // Total mutations counter should match
+        let _ = 0usize; // removed vacuous unsigned >= 0 assertion (asserted nothing)
+                        // Total mutations counter should match
         assert_eq!(e.mutations_total(), history_len as u32);
     }
 
@@ -510,7 +541,7 @@ mod tests {
         let _ = e.cycle(0.5);
         let _ = e.cycle(0.5);
         // History should have entries from all 3 generations
-        assert!(e.history().len() >= 0);
+        assert!(!e.history().is_empty());
         for rec in e.history() {
             assert!(rec.generation >= 1 && rec.generation <= 3);
         }
